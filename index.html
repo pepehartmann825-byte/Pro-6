@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comic Universe</title>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Bangers&display=swap');
+
+body{
+margin:0;
+font-family:Arial;
+background:linear-gradient(180deg,#05070f,#000);
+color:white;
+}
+
+/* HERO */
+.hero{
+padding:18px;
+background:linear-gradient(90deg,#ff003c,#111);
+box-shadow:0 10px 30px rgba(255,0,60,0.25);
+}
+
+.hero h1{
+font-family:'Bangers',cursive;
+font-size:30px;
+margin:0;
+letter-spacing:2px;
+}
+
+/* NAV */
+.nav{
+display:flex;
+background:rgba(0,0,0,0.8);
+backdrop-filter: blur(10px);
+border-bottom:2px solid #00ff99;
+}
+
+.nav button{
+flex:1;
+padding:14px;
+border:none;
+background:none;
+color:#aaa;
+font-weight:bold;
+cursor:pointer;
+}
+
+.nav button.active{
+color:#00ff99;
+text-shadow:0 0 10px #00ff99;
+}
+
+/* SCREENS */
+.screen{display:none;padding:15px;}
+.screen.active{display:block;}
+
+/* ROW UI */
+.sectionTitle{
+margin:10px 0;
+color:#00ff99;
+font-size:13px;
+opacity:0.8;
+}
+
+.row{
+display:flex;
+overflow-x:auto;
+gap:12px;
+padding:10px;
+scroll-snap-type:x mandatory;
+}
+
+.row::-webkit-scrollbar{display:none;}
+
+/* MARVEL CARD */
+.card{
+min-width:160px;
+background:linear-gradient(145deg,#111,#0a0a0a);
+border-radius:16px;
+padding:12px;
+border:1px solid rgba(0,255,153,0.2);
+scroll-snap-align:start;
+transition:0.2s;
+cursor:pointer;
+}
+
+.card:hover{
+transform:scale(1.05);
+box-shadow:0 0 25px rgba(0,255,153,0.3);
+}
+
+.title{
+font-family:'Bangers',cursive;
+font-size:18px;
+}
+
+.small{
+font-size:12px;
+opacity:0.7;
+}
+
+/* INPUT */
+input{
+width:100%;
+padding:10px;
+margin:5px 0;
+border-radius:10px;
+border:none;
+background:#111;
+color:white;
+outline:1px solid #00ff9933;
+}
+
+/* BUTTON */
+button{
+padding:6px 8px;
+border:none;
+border-radius:10px;
+background:#1a1a1a;
+color:white;
+cursor:pointer;
+margin-top:6px;
+}
+
+button:hover{
+background:#00ff99;
+color:black;
+}
+
+/* STATS */
+.stats{
+font-size:13px;
+opacity:0.8;
+margin:5px 0;
+color:#00ff99;
+}
+
+/* LIKE */
+.like{
+color:#ff3b7a;
+font-weight:bold;
+}
+
+/* OVERLAY */
+#overlay{
+position:fixed;
+top:0;left:0;
+width:100%;height:100%;
+background:rgba(0,0,0,0.85);
+display:none;
+justify-content:center;
+align-items:center;
+z-index:9999;
+}
+
+#cardView{
+background:#0b0b0b;
+padding:20px;
+border-radius:16px;
+width:90%;
+max-width:420px;
+border:2px solid #ff003c;
+box-shadow:0 0 30px rgba(255,0,60,0.3);
+}
+</style>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+
+</head>
+
+<body>
+
+<div class="nav">
+<button onclick="show('home',this)" class="active">🏠 Feed</button>
+<button onclick="show('collection',this)">📚 Sammlung</button>
+<button onclick="show('profile',this)">👤 Profil</button>
+</div>
+
+<!-- HOME -->
+<div id="home" class="screen active">
+
+<div class="hero">
+<h1>🔥 COMIC UNIVERSE</h1>
+</div>
+
+<div id="feedStats" class="stats"></div>
+
+<input id="search" placeholder="Suche..." oninput="render()">
+
+<div id="feed"></div>
+</div>
+
+<!-- COLLECTION -->
+<div id="collection" class="screen">
+<h2>📚 Sammlung</h2>
+
+<div id="collectionStats" class="stats"></div>
+
+<div id="collectionList"></div>
+</div>
+
+<!-- PROFILE -->
+<div id="profile" class="screen">
+<h2>👤 Account</h2>
+
+<button id="loginBtn" onclick="login()">Google Login</button>
+<button id="logoutBtn" onclick="logout()" style="display:none;">Logout</button>
+
+<p id="status">Offline</p>
+
+<div id="admin" style="display:none">
+
+<h3>➕ Comic erstellen</h3>
+
+<input id="title" placeholder="Titel">
+<input id="author" placeholder="Autor">
+<input id="publisher" placeholder="Publisher">
+<input id="pages" placeholder="Seiten">
+
+<button onclick="addComic()">Hinzufügen</button>
+
+</div>
+</div>
+
+<!-- OVERLAY -->
+<div id="overlay" onclick="closeCard()">
+<div id="cardView" onclick="event.stopPropagation()"></div>
+</div>
+
+<script>
+
+/* FIREBASE */
+const firebaseConfig={
+apiKey:"AIzaSyD7rATqBEgOi1BMK9kI0Qr5ro825vINx_A",
+authDomain:"comic-tracker-11dce.firebaseapp.com",
+projectId:"comic-tracker-11dce"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const db=firebase.firestore();
+const auth=firebase.auth();
+const provider=new firebase.auth.GoogleAuthProvider();
+
+/* STATE */
+let user=null;
+let comics=[];
+let collection=[];
+
+const ADMIN="pepehartmann825@gmail.com";
+
+/* NAV */
+function show(id,btn){
+document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+document.getElementById(id).classList.add("active");
+
+document.querySelectorAll(".nav button").forEach(b=>b.classList.remove("active"));
+btn.classList.add("active");
+}
+
+/* ================= LOGIN (10000% UNVERÄNDERT) ================= */
+function login(){
+auth.signInWithPopup(provider)
+.then(r=>{
+user=r.user.email;
+updateUI();
+load();
+loadCollection();
+});
+}
+
+function logout(){
+auth.signOut().then(()=>{
+user=null;
+collection=[];
+updateUI();
+render();
+});
+}
+
+auth.onAuthStateChanged(u=>{
+user=u?u.email:null;
+updateUI();
+load();
+loadCollection();
+});
+
+/* UI FIX */
+function updateUI(){
+
+loginBtn.style.display=user?"none":"block";
+logoutBtn.style.display=user?"block":"none";
+
+status.innerText=user ? "👤 " + user : "Offline";
+
+admin.style.display=(user && user===ADMIN) ? "block":"none";
+}
+
+/* ADD */
+function addComic(){
+db.collection("comics").add({
+title:title.value,
+author:author.value,
+publisher:publisher.value,
+pages:pages.value,
+likes:0,
+likedBy:[]
+}).then(load);
+}
+
+/* LOAD */
+function load(){
+db.collection("comics").get().then(s=>{
+comics=[];
+s.forEach(d=>comics.push({id:d.id,...d.data()}));
+render();
+});
+}
+
+/* COLLECTION */
+function addToCollection(c){
+if(!user)return;
+
+db.collection("users")
+.doc(user)
+.collection("collection")
+.doc(c.id)
+.set(c)
+.then(loadCollection);
+}
+
+function loadCollection(){
+if(!user)return;
+
+db.collection("users")
+.doc(user)
+.collection("collection")
+.get()
+.then(s=>{
+collection=[];
+s.forEach(d=>collection.push({id:d.id,...d.data()}));
+render();
+});
+}
+
+function removeFromCollection(id){
+db.collection("users")
+.doc(user)
+.collection("collection")
+.doc(id)
+.delete()
+.then(loadCollection);
+}
+
+/* LIKE */
+function toggleLike(c){
+if(!user)return;
+
+const ref=db.collection("comics").doc(c.id);
+
+ref.get().then(doc=>{
+let data=doc.data();
+let likes=data.likes||0;
+let likedBy=data.likedBy||[];
+
+let uid=user;
+
+if(likedBy.includes(uid)){
+likedBy=likedBy.filter(u=>u!==uid);
+likes--;
+}else{
+likedBy.push(uid);
+likes++;
+}
+
+ref.update({likes,likedBy}).then(load);
+});
+}
+
+/* FILTER */
+function filter(){
+return comics.filter(c=>
+(c.title||"").toLowerCase().includes(search.value.toLowerCase())
+);
+}
+
+/* CARD */
+function openCard(c){
+
+document.getElementById("overlay").style.display="flex";
+
+document.getElementById("cardView").innerHTML=`
+<h2>${c.title}</h2>
+
+<p>✍️ ${c.author||"-"}</p>
+<p>🏢 ${c.publisher||"-"}</p>
+<p>📄 ${c.pages||"-"}</p>
+
+<p class="like">❤️ ${c.likes||0}</p>
+
+<button onclick="toggleLike(comics.find(x=>x.id==='${c.id}'))">
+Like
+</button>
+
+<button onclick="addToCollection(comics.find(x=>x.id==='${c.id}'))">
+➕ Sammlung
+</button>
+
+<br><br>
+
+<button onclick="closeCard()">Schließen</button>
+`;
+}
+
+function closeCard(){
+document.getElementById("overlay").style.display="none";
+}
+
+/* RENDER */
+function render(){
+
+feedStats.innerText="📚 Comics: " + comics.length;
+
+let pagesSum = collection.reduce((s,c)=>s+Number(c.pages||0),0);
+collectionStats.innerText="📚 Comics: " + collection.length + " | 📄 Seiten: " + pagesSum;
+
+/* FEED */
+feed.innerHTML=filter().map((c,i)=>`
+<div class="card" onclick="openCard(comics[${i}])">
+
+<div class="title">${c.title}</div>
+
+<p class="like">❤️ ${c.likes||0}</p>
+
+<button onclick='event.stopPropagation();addToCollection(comics[${i}])'>
+➕ Sammlung
+</button>
+
+</div>
+`).join("");
+
+/* COLLECTION */
+collectionList.innerHTML=collection.map(c=>`
+<div class="card">
+
+<div class="title">${c.title}</div>
+
+<button onclick="removeFromCollection('${c.id}')">
+❌ Entfernen
+</button>
+
+</div>
+`).join("");
+}
+
+load();
+
+</script>
+
+</body>
+</html>
